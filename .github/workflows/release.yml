@@ -1,14 +1,9 @@
 name: Release
 
+# Push a tag that matches package.json's version (for example v0.2.0) to build the Windows, Mac and Linux packages and publish them.
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag to build and attach packages to'
-        required: true
-        default: 'v0.1.1'
 
 permissions:
   contents: write
@@ -16,32 +11,28 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.tag.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - id: tag
-        name: Resolve release tag
-        run: |
-          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
-          test "v$(node -p "require('./package.json').version")" = "$TAG"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-      - name: Ensure release exists
+      - uses: actions/checkout@v7
+      - name: Check the tag matches package.json
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      # A draft: installed apps look for latest.yml in the newest published release, so it must not show up before the Windows job has
+      # uploaded it (every check would fail with "Cannot find latest.yml" meanwhile). The publish job at the end makes it public.
+      # A draft is not found by `gh release view`, so look for the tag in the list. A re-run keeps the release it already has.
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fx "$TAG" > /dev/null \
-            || gh release create "$TAG" --title "LOL-Ping-Assistant $TAG" --generate-notes --draft
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fx "$GITHUB_REF_NAME" > /dev/null \
+            || gh release create "$GITHUB_REF_NAME" --title "lolPing $GITHUB_REF_NAME" --generate-notes --draft
 
   windows:
     needs: release
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+          persist-credentials: false # gh uses GH_TOKEN; nothing here pushes
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -49,26 +40,28 @@ jobs:
       - run: npm run test:helper
       - run: npm test
       - run: npm run dist
-      - name: Upload Windows installer and portable exe
+      - name: Upload the installer, the portable build and the update files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+        # latest.yml and the blockmap are what electron-updater in an installed lolPing reads to find and fetch this version.
+        # The portable .exe is not in latest.yml: a portable copy never updates itself.
         run: |
-          VER="${TAG#v}"
-          gh release upload "$TAG" \
-            "release/lolPing-Setup-${VER}.exe" \
-            "release/lolPing-${VER}-portable.exe" \
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/lolPing-Setup-${GITHUB_REF_NAME#v}.exe" \
+            "release/lolPing-${GITHUB_REF_NAME#v}-portable.exe" \
+            "release/latest.yml" \
+            "release/lolPing-Setup-${GITHUB_REF_NAME#v}.exe.blockmap" \
             --clobber
 
   mac:
     needs: release
-    runs-on: macos-latest
+    runs-on: macos-latest # Apple Silicon
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+          persist-credentials: false # gh uses GH_TOKEN; nothing here pushes
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -77,20 +70,19 @@ jobs:
       - run: npm test
       - run: npm run dist:mac
       - run: codesign --verify --deep --strict "release/mac-arm64/lolPing.app"
-      - name: Upload macOS dmg
+      - name: Upload the disk image
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: gh release upload "$TAG" "release/lolPing-${TAG#v}-arm64.dmg" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" "release/lolPing-${GITHUB_REF_NAME#v}-arm64.dmg" --clobber
 
   linux:
     needs: release
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+          persist-credentials: false # gh uses GH_TOKEN; nothing here pushes
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -101,24 +93,23 @@ jobs:
       - run: npm test
       - run: npm run dist:linux
       - run: test -x release/linux-unpacked/resources/hook-helper
-      - name: Upload Linux AppImage and deb
+      # Linux has no self-update, so no update files: just the AppImage and the .deb.
+      - name: Upload the AppImage and the .deb
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
         run: |
-          VER="${TAG#v}"
-          gh release upload "$TAG" \
-            "release/lolPing-${VER}-x86_64.AppImage" \
-            "release/lolPing-${VER}-amd64.deb" \
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/lolPing-${GITHUB_REF_NAME#v}-x86_64.AppImage" \
+            "release/lolPing-${GITHUB_REF_NAME#v}-amd64.deb" \
             --clobber
 
+  # Every package and the update files are uploaded: only now does the draft become the latest release.
   publish:
-    needs: [release, windows, mac, linux]
+    needs: [windows, mac, linux]
     runs-on: ubuntu-latest
     steps:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
