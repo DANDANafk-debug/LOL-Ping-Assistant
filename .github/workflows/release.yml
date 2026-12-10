@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach packages to'
+        required: true
+        default: 'v0.1.1'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        name: Resolve release tag
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
+          test "v$(node -p "require('./package.json').version")" = "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Ensure release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -Fx "$TAG" > /dev/null \
+            || gh release create "$TAG" --title "LOL-Ping-Assistant $TAG" --generate-notes --draft
+
+  windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:helper
+      - run: npm test
+      - run: npm run dist
+      - name: Upload Windows installer and portable exe
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          VER="${TAG#v}"
+          gh release upload "$TAG" \
+            "release/lolPing-Setup-${VER}.exe" \
+            "release/lolPing-${VER}-portable.exe" \
+            --clobber
+
+  mac:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:helper
+      - run: npm test
+      - run: npm run dist:mac
+      - run: codesign --verify --deep --strict "release/mac-arm64/lolPing.app"
+      - name: Upload macOS dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" "release/lolPing-${TAG#v}-arm64.dmg" --clobber
+
+  linux:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libxtst-dev xvfb
+      - run: npm ci
+      - run: npm run test:helper
+      - run: npm run test:linux-input
+      - run: npm test
+      - run: npm run dist:linux
+      - run: test -x release/linux-unpacked/resources/hook-helper
+      - name: Upload Linux AppImage and deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          VER="${TAG#v}"
+          gh release upload "$TAG" \
+            "release/lolPing-${VER}-x86_64.AppImage" \
+            "release/lolPing-${VER}-amd64.deb" \
+            --clobber
+
+  publish:
+    needs: [release, windows, mac, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release edit "$TAG" --draft=false
