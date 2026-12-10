@@ -115,7 +115,7 @@ describe('AiSelectionOverlay', () => {
     expect(win.visible).toBe(true);
     expect(win.webContents.send).toHaveBeenCalledWith(SELECTION_CH.start, {
       point: { x: 100, y: 100 },
-      viewport: { width: 1920, height: 1079 },
+      viewport: { width: 1920, height: process.platform === 'win32' ? 1079 : 1080 },
     });
 
     expect(overlay.handleHelperEvent({ type: 'wheelMove', x: 260, y: 240, wheel: 'ask' })).toBe(true);
