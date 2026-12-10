@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    />
+    <title>lolPing AI selection</title>
+    <link rel="stylesheet" href="./selection.css" />
+  </head>
+  <body>
+    <div id="selectionBox" hidden>
+      <span id="sizeBadge"></span>
+    </div>
+    <svg id="aiWheel" viewBox="-300 -300 600 600"></svg>
+    <div id="hintPill" hidden></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
