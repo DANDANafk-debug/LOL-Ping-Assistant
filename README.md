@@ -15,6 +15,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/DANDANafk-debug/LOL-Ping-Assistant/releases/download/v0.1.1/lolping-promo-horizontal-v11.mp4">
+    <img src="docs/media/lolping-promo-horizontal-v11.gif" width="880" alt="LOL-Ping-Assistant 功能演示预览">
+  </a><br>
+  <sub>点击上方画面查看或下载完整 1080p 有声宣传视频：
+    <a href="https://github.com/DANDANafk-debug/LOL-Ping-Assistant/releases/download/v0.1.1/lolping-promo-horizontal-v11.mp4"><b>lolping-promo-horizontal-v11.mp4</b></a>
+    （仓库本地副本位于 <a href="docs/media/lolping-promo-horizontal-v11.mp4"><code>docs/media/lolping-promo-horizontal-v11.mp4</code></a>）
+  </sub>
+</p>
+
 ---
 
 ## 1. 项目解决什么问题
